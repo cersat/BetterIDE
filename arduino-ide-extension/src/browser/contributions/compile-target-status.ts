@@ -28,6 +28,11 @@ export class CompileTargetStatus extends CoreServiceContribution {
 	override onStart(): void {
 		this.editorManager.onCurrentEditorChanged(() => this.update());
 		this.sketchServiceClient.onCurrentSketchDidChange(() => this.update());
+		this.fileService.onDidFilesChange((event) => {
+			if (event.changes.some(({ resource }) => resource.path.ext)) {
+				this.update();
+			}
+		});
 	}
 
 	override onReady(): void {
@@ -42,7 +47,7 @@ export class CompileTargetStatus extends CoreServiceContribution {
 		}
 		const { mainFileUri, mainFileOnly, uploadable } = this.compileTarget(sketch);
 		const mainFile = new URI(mainFileUri).path.base;
-		const additionalFiles = mainFileOnly ? [] : this.additionalCodeFiles(sketch);
+		const additionalFiles = mainFileOnly ? [] : await this.additionalCodeFiles(sketch);
 
 		let files = mainFile;
 		if (mainFileOnly) {
@@ -83,11 +88,29 @@ export class CompileTargetStatus extends CoreServiceContribution {
 	/**
 	 * The `.c`, `.cpp`, `.h`, etc. files compiled together with the main file, relative to the sketch folder.
 	 */
-	private additionalCodeFiles(sketch: Sketch): string[] {
+	private async additionalCodeFiles(sketch: Sketch): Promise<string[]> {
+		// Read from the disk: the sketch loaded at the start does not list the files created or removed since.
 		const sketchUri = new URI(sketch.uri);
-		return sketch.additionalFileUris
-			.filter((uri) => Sketch.Extensions.CODE_FILES.some((ext) => uri.endsWith(ext)))
-			.map((uri) => sketchUri.relative(new URI(uri))?.toString() ?? new URI(uri).path.base)
-			.sort((left, right) => left.localeCompare(right));
+		const files = new Set<string>();
+		try {
+			const stat = await this.fileService.resolve(sketchUri);
+			for (const child of stat.children ?? []) {
+				const name = child.resource.path.base;
+				if (
+					child.isFile &&
+					Sketch.Extensions.CODE_FILES.some((ext) => name.endsWith(ext)) &&
+					!Sketch.Extensions.MAIN.some((ext) => name.endsWith(ext))
+				) {
+					files.add(name);
+				}
+			}
+		} catch {
+			for (const uri of sketch.additionalFileUris) {
+				if (Sketch.Extensions.CODE_FILES.some((ext) => uri.endsWith(ext))) {
+					files.add(sketchUri.relative(new URI(uri))?.toString() ?? new URI(uri).path.base);
+				}
+			}
+		}
+		return Array.from(files).sort((left, right) => left.localeCompare(right));
 	}
 }

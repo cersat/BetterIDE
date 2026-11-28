@@ -93,6 +93,10 @@ export class WindowTitleUpdater extends TheiaWindowTitleUpdater {
     let appName = `${this.applicationName}${
       this.applicationVersion ? ` ${this.applicationVersion}` : ''
     }`;
+    // The sketch is named after its main file: do not show it when no editor is open (the main file can be closed).
+    if (this.editorManager.all.length === 0) {
+      rootName = '';
+    }
     if (rootName) {
       appName = ` | ${appName}`;
     }
