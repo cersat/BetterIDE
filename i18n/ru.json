@@ -421,6 +421,7 @@
       "noCliConfig": "Не удалось загрузить конфигурацию CLI",
       "noProxy": "Не использовать прокси-сервер",
       "offerUpdates": "Предлагать обновления при запуске",
+      "checkForUpdatesNow": "Проверить обновления сейчас",
       "proxySettings": {
         "hostname": "Имя хоста",
         "password": "Пароль",

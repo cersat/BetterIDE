@@ -17,6 +17,8 @@ import { AsyncLocalizationProvider } from '@theia/core/lib/common/i18n/localizat
 import { AdditionalUrls } from '../../../common/protocol';
 import { AbstractDialog } from '../../theia/dialogs/dialogs';
 import { ThemeService } from '@theia/core/lib/browser/theming';
+import { CommandService } from '@theia/core/lib/common/command';
+import { IDEUpdaterCommands } from '../../ide-updater/ide-updater-commands';
 
 @injectable()
 export class SettingsWidget extends ReactWidget {
@@ -38,6 +40,9 @@ export class SettingsWidget extends ReactWidget {
   @inject(ThemeService)
   private readonly themeService: ThemeService;
 
+  @inject(CommandService)
+  private readonly commandService: CommandService;
+
   protected render(): React.ReactNode {
     return (
       <SettingsComponent
@@ -47,6 +52,11 @@ export class SettingsWidget extends ReactWidget {
         windowService={this.windowService}
         localizationProvider={this.localizationProvider}
         themeService={this.themeService}
+        checkForIdeUpdates={() =>
+          this.commandService.executeCommand(
+            IDEUpdaterCommands.CHECK_FOR_UPDATES.id
+          )
+        }
       />
     );
   }

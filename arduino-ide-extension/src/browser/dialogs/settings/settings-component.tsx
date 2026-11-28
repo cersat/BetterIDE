@@ -274,6 +274,17 @@ export class SettingsComponent extends React.Component<
             'Offer updates on startup'
           )}
         </label>
+        <div className="flex-line">
+          <button
+            className="theia-button shrink"
+            onClick={() => this.props.checkForIdeUpdates()}
+          >
+            {nls.localize(
+              'arduino/preferences/checkForUpdatesNow',
+              'Check for updates now'
+            )}
+          </button>
+        </div>
       </div>
     );
   }
@@ -1011,6 +1022,10 @@ export namespace SettingsComponent {
     readonly windowService: WindowService;
     readonly localizationProvider: AsyncLocalizationProvider;
     readonly themeService: ThemeService;
+    /**
+     * Checks for a new version of BetterIDE now, like Help > Check for BetterIDE Updates.
+     */
+    readonly checkForIdeUpdates: () => unknown;
   }
   export type State = Settings & {
     rawAdditionalUrlsValue: string;

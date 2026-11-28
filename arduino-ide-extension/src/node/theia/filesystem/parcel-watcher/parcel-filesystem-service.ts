@@ -10,6 +10,22 @@ import {
 const NoDelay = 0;
 
 export class NoDelayDisposalTimeoutParcelFileSystemWatcherService extends ParcelFileSystemWatcherService {
+  override async watchFileChanges(
+    clientId: number,
+    uri: string,
+    options?: WatchOptions
+  ): Promise<number> {
+    // With no disposal delay a watcher that lost its last reference is disposed at once, but it stays
+    // in the map until the disposal finishes. A watch requested in that window would reuse the dying
+    // watcher and never get any events (an editor reopened right after closing stops seeing external changes).
+    for (const [key, watcher] of this.watchers) {
+      if ((watcher as unknown as { disposed: boolean }).disposed) {
+        this.watchers.delete(key);
+      }
+    }
+    return super.watchFileChanges(clientId, uri, options);
+  }
+
   protected override createWatcher(
     clientId: number,
     fsPath: string,
