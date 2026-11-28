@@ -80,8 +80,26 @@ jobs:
         run: |
           mkdir -p arduino-ide-extension/src/node/resources
           yarn --cwd arduino-ide-extension prepare
-          # the plugin downloader finishes its work but does not always exit
-          timeout 300 yarn --cwd electron-app prepare || true
+          # the plugin downloader finishes its work but does not exit: stop it as soon as all the plugins are
+          # there and their number does not change anymore (no more than 5 minutes anyway)
+          expected=$(node -p "Object.keys(require('./electron-app/package.json').theiaPlugins).length")
+          yarn --cwd electron-app prepare &
+          pid=$!
+          previous=-1
+          stable=0
+          for i in $(seq 1 150); do
+            sleep 2
+            kill -0 $pid 2>/dev/null || break
+            dirs=$(ls electron-app/plugins 2>/dev/null | wc -l)
+            count=$(find electron-app/plugins -type f 2>/dev/null | wc -l)
+            if [ "$dirs" -ge "$expected" ] && [ "$count" -eq "$previous" ]; then stable=$((stable+1)); else stable=0; fi
+            previous=$count
+            # no new files for 10 seconds: the extraction is over
+            if [ "$stable" -ge 5 ]; then break; fi
+          done
+          kill $pid 2>/dev/null || true
+          pkill -P $pid 2>/dev/null || true
+          wait $pid 2>/dev/null || true
           ls electron-app/plugins
       - name: Compile the extension
         shell: bash
