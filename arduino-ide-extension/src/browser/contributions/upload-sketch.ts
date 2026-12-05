@@ -61,10 +61,7 @@ export class UploadSketch extends CoreServiceContribution {
       {
         execute: () => this.uploadSketch(true),
         // A programmer does not always need a port (for example a USBasp).
-        isEnabled: () =>
-          !this.uploadInProgress &&
-          this.isActiveFileUploadable() &&
-          this.hasSelectedFqbn(),
+        isEnabled: () => !this.uploadInProgress && this.hasSelectedFqbn(),
       }
     );
     registry.registerCommand(UploadSketch.Commands.UPLOAD_SKETCH_TOOLBAR, {
@@ -79,10 +76,7 @@ export class UploadSketch extends CoreServiceContribution {
 
   private canUpload(): boolean {
     return (
-      !this.uploadInProgress &&
-      this.isActiveFileUploadable() &&
-      this.hasSelectedFqbn() &&
-      this.hasSelectedPort()
+      !this.uploadInProgress && this.hasSelectedFqbn() && this.hasSelectedPort()
     );
   }
 
@@ -219,10 +213,11 @@ export class UploadSketch extends CoreServiceContribution {
     usingProgrammer: boolean,
     verifyOptions: CoreService.Options.Compile
   ): Promise<CoreService.Options.Upload | undefined> {
-    const sketch = await this.sketchServiceClient.currentSketch();
-    if (!CurrentSketch.isValid(sketch)) {
+    const currentSketch = await this.sketchServiceClient.currentSketch();
+    if (!CurrentSketch.isValid(currentSketch)) {
       return undefined;
     }
+    const sketch = await this.effectiveSketch(currentSketch);
     const userFields = this.userFields.getUserFields();
     const { boardsConfig } = this.boardsServiceProvider;
     const [fqbn, { selectedProgrammer: programmer }, verify, verbose] =

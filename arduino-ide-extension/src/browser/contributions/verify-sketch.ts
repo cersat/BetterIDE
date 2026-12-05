@@ -245,10 +245,11 @@ export class VerifySketch
     exportBinaries?: boolean,
     clean?: boolean
   ): Promise<CoreService.Options.Compile | undefined> {
-    const sketch = await this.sketchServiceClient.currentSketch();
-    if (!CurrentSketch.isValid(sketch)) {
+    const currentSketch = await this.sketchServiceClient.currentSketch();
+    if (!CurrentSketch.isValid(currentSketch)) {
       return undefined;
     }
+    const sketch = await this.effectiveSketch(currentSketch);
     const { boardsConfig } = this.boardsServiceProvider;
     const [fqbn, sourceOverride, optimizeForDebug] = await Promise.all([
       this.boardsDataStore.appendConfigToFqbn(boardsConfig.selectedBoard?.fqbn),

@@ -251,7 +251,8 @@ export abstract class CoreServiceContribution extends SketchContribution {
    * What to compile, based on the file of the active editor:
    *  - an `.ino` of the sketch: that file is the main file, plus the `.c`, `.cpp`, `.h` files of the sketch, without the other `.ino` files,
    *  - an `.ino` outside of the sketch: only that file,
-   *  - anything else (for example, a `.cpp`): the main file of the sketch, but it cannot be uploaded.
+   *  - anything else (for example, a `.cpp`): the main file of the sketch.
+   * `compile.betteride` in the sketch folder can choose the files that are compiled (the compiler reads it).
    */
   protected compileTarget(sketch: Sketch): CompileTarget {
     const activeUri = this.editorManager.currentEditor?.editor.uri;
@@ -267,13 +268,36 @@ export abstract class CoreServiceContribution extends SketchContribution {
         mainFileUri === sketch.mainFileUri ||
         sketch.otherSketchFileUris.includes(mainFileUri) ||
         isInSketchFolder(activeUri, sketch);
-      return { mainFileUri, mainFileOnly: !inSketch, uploadable: true };
+      return { mainFileUri, mainFileOnly: !inSketch };
     }
-    return {
-      mainFileUri: sketch.mainFileUri,
-      mainFileOnly: false,
-      uploadable: this.isActiveFileUploadable(),
-    };
+    return { mainFileUri: sketch.mainFileUri, mainFileOnly: false };
+  }
+
+  /**
+   * The sketch to compile and upload for the active editor. It is the current sketch, unless the active `.ino` is
+   * a file (`.ino`, `.cpp`, `.h`...) of another sketch folder (opened as a tab): then it is that sketch, with its own `.cpp` and `.h` files.
+   */
+  protected async effectiveSketch(current: Sketch): Promise<Sketch> {
+    const activeUri = this.editorManager.currentEditor?.editor.uri;
+    if (
+      !activeUri ||
+      activeUri.scheme !== 'file' ||
+      activeUri.toString() === current.mainFileUri ||
+      current.otherSketchFileUris.includes(activeUri.toString()) ||
+      current.additionalFileUris.includes(activeUri.toString()) ||
+      isInSketchFolder(activeUri, current) ||
+      Sketch.isInSketch(activeUri, current)
+    ) {
+      return current;
+    }
+    try {
+      const folder = await this.sketchesService.getSketchFolder(
+        activeUri.toString()
+      );
+      return folder && Sketch.isInSketch(activeUri, folder) ? folder : current;
+    } catch {
+      return current;
+    }
   }
 
   /**
@@ -288,14 +312,6 @@ export abstract class CoreServiceContribution extends SketchContribution {
    */
   protected hasSelectedPort(): boolean {
     return !!this.boardsServiceProvider.boardsConfig.selectedPort;
-  }
-
-  /**
-   * Only an `.ino` file can be uploaded. When no editor is open, the main file of the sketch is.
-   */
-  protected isActiveFileUploadable(): boolean {
-    const activeUri = this.editorManager.currentEditor?.editor.uri;
-    return !activeUri || Sketch.isSketchFile(activeUri);
   }
 
   /**
@@ -458,8 +474,4 @@ export function isInSketchFolder(uri: URI, sketch: Sketch): boolean {
 export interface CompileTarget {
   readonly mainFileUri: string;
   readonly mainFileOnly: boolean;
-  /**
-   * `false` when the active editor is not an `.ino` file (for example, a `.cpp` of the sketch).
-   */
-  readonly uploadable: boolean;
 }

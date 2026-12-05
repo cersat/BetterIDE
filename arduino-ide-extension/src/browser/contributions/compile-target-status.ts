@@ -8,8 +8,10 @@ import { inject, injectable } from '@theia/core/shared/inversify';
 import { Sketch } from '../../common/protocol';
 import { CurrentSketch } from '../sketches-service-client-impl';
 import { CoreServiceContribution } from './contribution';
+import ignore from 'ignore';
 
 const STATUS_BAR_ID = 'arduino-compile-target';
+const CONFIG_FILE_NAME = 'compile.betteride';
 /**
  * When there are more additional files than this, only their number is shown (the tooltip lists all of them).
  */
@@ -40,18 +42,24 @@ export class CompileTargetStatus extends CoreServiceContribution {
 	}
 
 	private async update(): Promise<void> {
-		const sketch = await this.sketchServiceClient.currentSketch();
-		if (!CurrentSketch.isValid(sketch)) {
+		const currentSketch = await this.sketchServiceClient.currentSketch();
+		if (!CurrentSketch.isValid(currentSketch)) {
 			this.statusBar.removeElement(STATUS_BAR_ID);
 			return;
 		}
-		const { mainFileUri, mainFileOnly, uploadable } = this.compileTarget(sketch);
-		const mainFile = new URI(mainFileUri).path.base;
-		const additionalFiles = mainFileOnly ? [] : await this.additionalCodeFiles(sketch);
+		const sketch = await this.effectiveSketch(currentSketch);
+		const { mainFileUri, mainFileOnly } = this.compileTarget(sketch);
+		const selection = mainFileOnly
+			? { mainFile: new URI(mainFileUri).path.base, additionalFiles: [] }
+			: await this.selectFiles(sketch, new URI(mainFileUri).path.base);
+		const { mainFile, additionalFiles } = selection;
 
 		let files = mainFile;
 		if (mainFileOnly) {
-			files += ` ${nls.localize('arduino/compileTarget/onlyThisFile', '(only this file)')}`;
+			files += ` ${nls.localize(
+				'arduino/compileTarget/onlyThisFile',
+				'(only this file)'
+			)}`;
 		} else if (additionalFiles.length > MAX_LISTED_FILES) {
 			files += ` + ${nls.localize(
 				'arduino/compileTarget/moreFiles',
@@ -63,54 +71,82 @@ export class CompileTargetStatus extends CoreServiceContribution {
 		}
 
 		const tooltipLines = [
-			nls.localize('arduino/compileTarget/tooltip', 'Verify and Upload compile:'),
+			nls.localize(
+				'arduino/compileTarget/tooltip',
+				'Verify and Upload compile:'
+			),
 			mainFile,
 			...additionalFiles,
 		];
-		if (!uploadable) {
-			tooltipLines.push(
-				'',
-				nls.localize(
-					'arduino/compileTarget/uploadUnavailable',
-					'Upload is not available: open an .ino file to upload it.'
-				)
-			);
-		}
-
 		this.statusBar.setElement(STATUS_BAR_ID, {
 			alignment: StatusBarAlignment.LEFT,
-			text: `${uploadable ? '$(file-code)' : '$(circle-slash)'} ${files}`,
+			text: `$(file-code) ${files}`,
 			tooltip: tooltipLines.join('\n'),
 			priority: 100,
 		});
 	}
 
 	/**
-	 * The `.c`, `.cpp`, `.h`, etc. files compiled together with the main file, relative to the sketch folder.
+	 * The files that are compiled, relative to the sketch folder: the main file and the other files that go with it.
+	 * `compile.betteride` (the `.gitignore` format) in the sketch folder chooses the `.ino`, `.c` and `.cpp` files.
 	 */
-	private async additionalCodeFiles(sketch: Sketch): Promise<string[]> {
+	private async selectFiles(
+		sketch: Sketch,
+		requestedMainFile: string
+	): Promise<{ mainFile: string; additionalFiles: string[] }> {
 		// Read from the disk: the sketch loaded at the start does not list the files created or removed since.
 		const sketchUri = new URI(sketch.uri);
-		const files = new Set<string>();
+		const names = new Set<string>();
 		try {
 			const stat = await this.fileService.resolve(sketchUri);
 			for (const child of stat.children ?? []) {
-				const name = child.resource.path.base;
-				if (
-					child.isFile &&
-					Sketch.Extensions.CODE_FILES.some((ext) => name.endsWith(ext)) &&
-					!Sketch.Extensions.MAIN.some((ext) => name.endsWith(ext))
-				) {
-					files.add(name);
+				if (child.isFile) {
+					names.add(child.resource.path.base);
 				}
 			}
 		} catch {
-			for (const uri of sketch.additionalFileUris) {
-				if (Sketch.Extensions.CODE_FILES.some((ext) => uri.endsWith(ext))) {
-					files.add(sketchUri.relative(new URI(uri))?.toString() ?? new URI(uri).path.base);
-				}
+			for (const uri of [
+				sketch.mainFileUri,
+				...sketch.otherSketchFileUris,
+				...sketch.additionalFileUris,
+			]) {
+				names.add(new URI(uri).path.base);
 			}
 		}
-		return Array.from(files).sort((left, right) => left.localeCompare(right));
+		let selected = (_name: string): boolean => true;
+		if (names.has(CONFIG_FILE_NAME)) {
+			try {
+				const { value } = await this.fileService.read(
+					sketchUri.resolve(CONFIG_FILE_NAME)
+				);
+				const rules = ignore().add(value);
+				selected = (name) => rules.ignores(name);
+			} catch {
+				// Cannot be read: the compiler reports it.
+			}
+		}
+		const isIno = (name: string) =>
+			Sketch.Extensions.MAIN.some((ext) => name.endsWith(ext));
+		const isUnit = (name: string) => /\.(c|cc|cpp|cxx|s)$/i.test(name);
+		const sortedNames = Array.from(names).sort((left, right) =>
+			left.localeCompare(right)
+		);
+		const inos = [
+			requestedMainFile,
+			...sortedNames.filter(
+				(name) => isIno(name) && name !== requestedMainFile
+			),
+		].filter((name) => isIno(name) && selected(name));
+		const mainFile = inos[0] ?? requestedMainFile;
+		const additionalFiles = [
+			...inos.slice(1),
+			...sortedNames.filter(
+				(name) =>
+					!isIno(name) &&
+					Sketch.Extensions.CODE_FILES.some((ext) => name.endsWith(ext)) &&
+					(!isUnit(name) || selected(name))
+			),
+		];
+		return { mainFile, additionalFiles };
 	}
 }
