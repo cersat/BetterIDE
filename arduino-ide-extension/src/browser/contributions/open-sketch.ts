@@ -42,12 +42,21 @@ export class OpenSketch extends SketchContribution {
   override registerCommands(registry: CommandRegistry): void {
     registry.registerCommand(OpenSketch.Commands.OPEN_SKETCH, {
       execute: async (arg) => {
-        const toOpen = !SketchLocation.is(arg)
-          ? await this.selectSketch()
-          : arg;
-        if (toOpen) {
-          return this.openSketch(toOpen);
+        if (SketchLocation.is(arg)) {
+          return this.openSketch(arg);
         }
+        const selected = await this.selectFile();
+        if (!selected) {
+          return;
+        }
+        if (Sketch.isSketchFile(selected)) {
+          return this.openSketch(await this.toSketch(selected));
+        }
+        // Any other file opens as a tab of this window, its sketch does not change.
+        return this.commandService.executeCommand(
+          OpenFileAsTab.Commands.OPEN_FILE_AS_TAB.id,
+          selected
+        );
       },
     });
   }
@@ -87,12 +96,19 @@ export class OpenSketch extends SketchContribution {
     );
   }
 
-  private async selectSketch(): Promise<Sketch | undefined> {
+  /**
+   * Any file can be opened: an `.ino` (`.pde`) opens its sketch, anything else opens as a tab.
+   */
+  private async selectFile(): Promise<URI | undefined> {
     const defaultPath = await this.defaultPath();
     const { filePaths } = await this.dialogService.showOpenDialog({
       defaultPath,
       properties: ['createDirectory', 'openFile'],
       filters: [
+        {
+          name: nls.localize('vscode/dialogMainService/allFiles', 'All Files'),
+          extensions: ['*'],
+        },
         {
           name: nls.localize('arduino/sketch/sketch', 'Sketch'),
           extensions: ['ino', 'pde'],
@@ -104,23 +120,25 @@ export class OpenSketch extends SketchContribution {
     }
     if (filePaths.length > 1) {
       this.logger.warn(
-        `Multiple sketches were selected: ${filePaths}. Using the first one.`
+        `Multiple files were selected: ${filePaths}. Using the first one.`
       );
     }
-    const sketchFilePath = filePaths[0];
-    const sketchFileUri = await this.fileSystemExt.getUri(sketchFilePath);
-    const sketch = await this.sketchesService.getSketchFolder(sketchFileUri);
+    return new URI(await this.fileSystemExt.getUri(filePaths[0]));
+  }
+
+  private async toSketch(sketchFileUri: URI): Promise<Sketch | undefined> {
+    const sketch = await this.sketchesService.getSketchFolder(
+      sketchFileUri.toString()
+    );
     if (sketch) {
       return sketch;
     }
-    if (Sketch.isSketchFile(sketchFileUri)) {
-      return promptMoveSketch(sketchFileUri, {
-        fileService: this.fileService,
-        sketchesService: this.sketchesService,
-        labelProvider: this.labelProvider,
-        dialogService: this.dialogService,
-      });
-    }
+    return promptMoveSketch(sketchFileUri, {
+      fileService: this.fileService,
+      sketchesService: this.sketchesService,
+      labelProvider: this.labelProvider,
+      dialogService: this.dialogService,
+    });
   }
 }
 

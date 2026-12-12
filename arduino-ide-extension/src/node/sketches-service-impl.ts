@@ -52,6 +52,10 @@ import { SettingsReader } from './settings-reader';
 import { ErrnoException } from './utils/errors';
 
 const RecentSketches = 'recent-sketches.json';
+/**
+ * Chooses the files that are compiled (read by the patched CLI).
+ */
+const CompileConfigFileName = 'compile.betteride';
 const DefaultIno = `void setup() {
   // put your setup code here, to run once:
 
@@ -191,6 +195,18 @@ export class SketchesServiceImpl
           return;
         }
         const { mtimeMs } = resolvedStat;
+        const rootFolderFilePaths = [...sketch.getRootFolderFilesList()];
+        // The CLI does not list `compile.betteride` (not a source file), but it opens as a tab with the sketch.
+        const compileConfigPath = path.join(
+          responseSketchPath,
+          CompileConfigFileName
+        );
+        if (
+          !rootFolderFilePaths.includes(compileConfigPath) &&
+          (await exists(compileConfigPath))
+        ) {
+          rootFolderFilePaths.push(compileConfigPath);
+        }
         resolve({
           name: path.basename(responseSketchPath),
           uri: FileUri.create(responseSketchPath).toString(),
@@ -201,9 +217,9 @@ export class SketchesServiceImpl
           additionalFileUris: sketch
             .getAdditionalFilesList()
             .map((p) => FileUri.create(p).toString()),
-          rootFolderFileUris: sketch
-            .getRootFolderFilesList()
-            .map((p) => FileUri.create(p).toString()),
+          rootFolderFileUris: rootFolderFilePaths.map((p) =>
+            FileUri.create(p).toString()
+          ),
           mtimeMs,
         });
       });
